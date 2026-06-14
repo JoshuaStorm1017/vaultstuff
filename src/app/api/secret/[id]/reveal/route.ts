@@ -1,4 +1,4 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import { consumeSecret } from "@/lib/secrets";
 import { fireViewWebhook } from "@/lib/webhook";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
@@ -33,12 +33,15 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     return Response.json({ error: "This secret is gone or never existed." }, { status: 404 });
   }
 
-  // Fire the optional view webhook without blocking the response. The recipient
-  // gets their secret immediately; the sender's ping happens in the background.
+  // Fire the optional view webhook AFTER the response is sent — the recipient
+  // gets their secret immediately, and Next's `after()` guarantees the ping
+  // still runs (a bare detached promise can be dropped when the response ends).
   if (result.webhookUrl) {
-    void fireViewWebhook(result.webhookUrl, {
-      id: result.secret.id,
-      viewsRemaining: result.secret.viewsRemaining,
+    const webhookUrl = result.webhookUrl;
+    const pingId = result.secret.id;
+    const viewsRemaining = result.secret.viewsRemaining;
+    after(async () => {
+      await fireViewWebhook(webhookUrl, { id: pingId, viewsRemaining });
     });
   }
 
