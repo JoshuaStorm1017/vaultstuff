@@ -1,0 +1,97 @@
+// VaultStuff — zero-knowledge one-time-secret data model.
+// SQLite file lives at prisma/dev.db — on YOUR machine, nowhere else.
+//
+// Zero-knowledge by construction (THIS is the whole product):
+//  - Every secret is encrypted IN THE BROWSER with AES-GCM-256 before it ever
+//    leaves the page. The server receives, and this table stores, ONLY the
+//    ciphertext + the 96-bit IV + non-secret metadata. The encryption key is
+//    NEVER sent to the server: it lives in the URL fragment (`/s/<id>#<key>`),
+//    which browsers do not transmit in HTTP requests, so it never reaches the
+//    server, its access logs, or this database.
+//  - There is therefore NO column for the plaintext and NO column for the key.
+//    A `Secret` row, even fully dumped, decrypts to nothing without the
+//    fragment key (and, if set, the separate passphrase).
+//  - "Burn after read" deletes the ciphertext row the first time it is fetched,
+//    atomically (see lib/secrets.ts), so a one-time secret cannot be read twice.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+/// One end-to-end-encrypted secret. The server is a blind courier: it holds the
+/// sealed envelope (ciphertext + IV) and the rules for when to destroy it, and
+/// never possesses the means to open it.
+model Secret {
+  /// Large random, URL-safe, enumeration-resistant id (24 bytes, base64url →
+  /// 32 chars). This is the ONLY thing in the link before the `#`.
+  id String @id
+
+  // ——— The sealed envelope (opaque to the server) ———
+  /// AES-GCM-256 ciphertext of the secret payload, base64. Includes the GCM
+  /// authentication tag (Web Crypto appends it), so tampering is detected on
+  /// decrypt. This is ciphertext ONLY — never plaintext.
+  ciphertext String
+  /// The random 96-bit (12-byte) AES-GCM initialization vector, base64. Unique
+  /// per secret. Not secret, but never reused.
+  iv String
+
+  // ——— Optional passphrase layer (server stores ONLY the KDF params) ———
+  /// When the sender adds a passphrase, the real AES key is derived in-browser
+  /// via PBKDF2(urlKey ‖ passphrase, kdfSalt). The server keeps only this salt
+  /// and the iteration count so the recipient's browser can reproduce the
+  /// derivation. It does NOT enable the server to derive the key: the urlKey
+  /// (in the fragment) and the passphrase are both unknown to it.
+  kdfSalt        String? // base64, random 16 bytes; present iff passphrase-protected
+  kdfIterations  Int? // PBKDF2 iteration count (recorded so reads are forward-compatible)
+  hasPassphrase  Boolean @default(false)
+
+  // ——— Optional encrypted file attachment (also opaque) ———
+  /// Ciphertext of an attached file, base64 (AES-GCM with `fileIv`). Capped
+  /// (~5MB plaintext) and encrypted in the browser, same as the note.
+  fileCiphertext String?
+  fileIv         String? // base64 96-bit IV for the file
+  /// The attachment's ORIGINAL filename and mime, themselves encrypted in the
+  /// note payload — these two columns hold only the encrypted ciphertext sizes
+  /// for UI hints, never the cleartext name. (Name/type travel inside the
+  /// encrypted JSON payload, so the server never learns them.)
+  fileSize       Int? // ciphertext byte length, for the cap check + UI only
+
+  // ——— Burn / view policy (the destruction rules) ———
+  /// Max number of successful reads before the ciphertext is destroyed. 1 =
+  /// classic burn-after-read (the default). N>1 = an N-view secret.
+  maxViews Int @default(1)
+  /// How many times it has been successfully read. The atomic
+  /// "claim a view" update increments this and deletes the row when it reaches
+  /// maxViews — see consumeSecret() for the race-safe mechanics.
+  views Int @default(0)
+
+  /// Hard expiry. After this instant the secret is gone regardless of views; a
+  /// read attempt purges it and returns the same "gone" response as a burned or
+  /// never-existed id (enumeration resistance).
+  expiresAt DateTime
+
+  // ——— Sender management (never reveals the secret) ———
+  /// Hash of the sender's one-time manage token (sha256, hex). The raw token is
+  /// returned ONCE at creation and shown only to the sender; we store only its
+  /// hash so a db dump can't be used to destroy secrets. Presenting the raw
+  /// token to DELETE /api/secret/[id] destroys the secret early. (This token is
+  /// for destruction only — it cannot decrypt anything.)
+  manageTokenHash String
+
+  /// Optional sender-supplied webhook. We POST a tiny "viewed" ping here when
+  /// the secret is read, so the sender knows it landed. The URL is operational
+  /// metadata, not part of the secret; it is never exposed to the recipient.
+  webhookUrl String?
+
+  createdAt DateTime  @default(now())
+  /// Set on first successful read (for an N-view secret, the first of N). Used
+  /// only as non-identifying metadata; the row is deleted once fully consumed.
+  viewedAt  DateTime?
+
+  @@index([expiresAt])
+}

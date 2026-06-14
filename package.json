@@ -1,0 +1,35 @@
+{
+  "name": "vaultstuff",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A free, open-source Bitwarden Send / OneTimeSecret / Privnote alternative. Share a password, key, or note as a one-time, end-to-end-encrypted link that self-destructs after it's read. Zero-knowledge: the server only ever holds ciphertext — never the plaintext or the key. Self-hosted, no account, no limits.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "next dev -p 3111",
+    "build": "prisma generate && next build",
+    "start": "next start -p 3111",
+    "setup": "prisma db push",
+    "test": "vitest run",
+    "e2e": "node scripts/e2e.mjs",
+    "postinstall": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.8.2",
+    "next": "^15.3.3",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.8",
+    "@types/node": "^22.15.29",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.1.6",
+    "@types/react-dom": "^19.1.5",
+    "prisma": "^6.8.2",
+    "tailwindcss": "^4.1.8",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.1"
+  }
+}

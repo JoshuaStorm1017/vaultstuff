@@ -1,0 +1,21 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "vaultstuff",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 3111
+    }
+  ],
+  "name": "vaultstuff",
+  "description": "VaultStuff — a free, self-hosted Bitwarden Send / OneTimeSecret / Privnote alternative. Share a secret as a one-time, end-to-end-encrypted, self-destructing link. Zero-knowledge: all AES-GCM crypto happens in the browser; the server only ever stores ciphertext + IV, and the key lives in the URL fragment (#) which browsers never transmit. Next.js dev server with a SQLite db.",
+  "port": 3111,
+  "url": "http://localhost:3111",
+  "setup": "npm install && npm run setup",
+  "dev": "npm run dev",
+  "build": "npm run build",
+  "test": "npm test",
+  "e2e": "npm run e2e",
+  "notes": "Run `npm run setup` once to create prisma/dev.db (no seed — secrets are user-created and ephemeral by design; nothing sensitive is ever seeded). Create a secret at / , read it at /s/[id]#<key>. The key after the # is the decryption key and is NEVER sent to the server. The e2e harness (npm run e2e) expects the dev server already running on :3111; it simulates the browser with Node's webcrypto, asserts zero-knowledge by querying SQLite directly (the stored row holds ciphertext, never the plaintext or key), then exercises burn-after-read, the concurrent double-read race, expiry, the passphrase path, manage-token early-destroy, and the view webhook. Unit tests (npm test) prove the AES-GCM round-trip, GCM tamper detection, and passphrase derivation."
+}
